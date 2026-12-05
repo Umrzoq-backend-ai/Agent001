@@ -1,0 +1,60 @@
+.analyst-panel .portrait-field { background: #081425 url("studio-observatory.webp") center 48% / cover; }
+.analyst-panel .portrait-field::before {
+  z-index: 0;
+  background: radial-gradient(ellipse at 50% 44%, #112d4c2a 8%, #081325ca 73%),
+    linear-gradient(0deg, #080c15ec, transparent 35%);
+}
+#assistant-stage .portrait { z-index: 1; }
+.portrait-reactor {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(ellipse at 50% 46%, #426cb738, transparent 62%);
+  pointer-events: none;
+}
+.portrait-reactor::after {
+  content: "";
+  position: absolute;
+  width: min(70%, 420px);
+  aspect-ratio: 1;
+  inset: 46% auto auto 50%;
+  transform: translate(-50%, -50%);
+  border: 1px solid #95c4e555;
+  border-radius: 50%;
+  outline: 1px dashed #7896bb42;
+  outline-offset: 10px;
+  opacity: .6;
+}
+#assistant-stage[data-speaking] .portrait-reactor::after {
+  border-color: #a8eaffbf;
+  opacity: .95;
+}
+.hud-view:not(.floating) .analyst-panel #voice-avatar,
+.floating .analyst-panel #voice-avatar {
+  filter: drop-shadow(0 4px 10px #060e23);
+}
+.analyst-panel .face-tools input { accent-color: #84b8ff; }
+.hud-view .analyst-panel .face-tools button {
+  background: var(--toolbar);
+  border-color: var(--line);
+  color: var(--ink);
+}
+.hud-view:not(.floating) .analyst-panel #live-status { color: var(--accent); }
+.hud-view:not(.floating) #assistant-stage[data-phase=live] #live-status { min-block-size: 2.6em; align-content: center; }
+.hud-view:not(.floating) .analyst-panel .voice-meter { color: var(--muted); }
+#live-input {
+  display: grid;
+  grid-template-columns: auto minmax(28px, 1fr);
+  gap: 4px 8px;
+  align-items: center;
+  width: 100%;
+  color: var(--muted);
+  font-size: 11px;
+}
+#live-mic-level { width: 100%; height: 10px; }
+#live-mic-hint { grid-column: 1 / -1; color: #f5d5a7; line-height: 1.4; }
+#live-audio-dialog { width: min(460px, calc(100% - 24px)); }
+#live-audio-dialog form { display: grid; gap: 12px; }
+#live-audio-dialog .field { margin: 0; min-width: 0; }
+#live-audio-dialog select { min-width: 0; width: 100%; }
+#live-audio-dialog .actions { margin-top: 4px; }
+.floating #live-audio-open { display: none; }
