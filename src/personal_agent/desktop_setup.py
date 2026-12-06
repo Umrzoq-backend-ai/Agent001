@@ -745,6 +745,11 @@ class DesktopSetup:
                 os.startfile('ms-settings:privacy-microphone')
             elif sys.platform == 'darwin':
                 await asyncio.to_thread(subprocess.run, ['/usr/bin/open', '-a', 'System Settings'], check=True)
+            elif sys.platform.startswith('linux'):
+                import shutil
+                if shutil.which('gnome-control-center'):
+                    subprocess.Popen(['gnome-control-center'], stdin=subprocess.DEVNULL,
+                                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
             return {}
         if action == 'open-link':
             await open_browser(data['url'])

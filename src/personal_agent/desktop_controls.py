@@ -3,6 +3,7 @@ import io
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import webbrowser
@@ -15,9 +16,68 @@ ACTIONS = ('point', 'click', 'double_click', 'right_click', 'drag', 'scroll', 't
 COMMON_APPS = {'notes':('System32/notepad.exe','TextEdit'), 'calculator':('System32/calc.exe','Calculator'),
                'files':('explorer.exe','Finder'), 'settings':('ms-settings:','System Settings'),
                'browser':('shell:AppsFolder\\MSEdge','Safari')}
+LINUX_COMMON_APPS = {
+    'notes': ('gnome-text-editor', 'gedit', 'kate', 'mousepad', 'xed'),
+    'calculator': ('gnome-calculator', 'kcalc', 'galculator', 'qalculate-gtk'),
+    'files': ('nautilus', 'dolphin', 'thunar', 'nemo', 'pcmanfm'),
+    'settings': ('gnome-control-center', 'systemsettings'),
+    'browser': ('google-chrome', 'chromium', 'chromium-browser', 'firefox', 'brave-browser'),
+    'terminal': ('gnome-terminal', 'konsole', 'xfce4-terminal', 'kitty', 'alacritty', 'x-terminal-emulator'),
+    'telegram': ('telegram-desktop', 'org.telegram.desktop'),
+    'vscode': ('code',),
+}
 APP_ALIASES = {'notepad':'notes', 'bloknot':'notes', 'textedit':'notes', 'kalkulyator':'calculator',
                'explorer':'files', 'finder':'files', 'fayllar':'files', 'sozlamalar':'settings',
-               'brauzer':'browser', 'chrome':'google chrome', 'edge':'microsoft edge'}
+               'brauzer':'browser', 'chrome':'google chrome', 'edge':'microsoft edge',
+               'terminal':'terminal', 'telegram':'telegram', 'vscode':'vscode', 'vs code':'vscode'}
+
+
+@lru_cache(maxsize=1)
+def linux_apps():
+    """Return visible Linux desktop entry (Name, desktop-id) pairs."""
+    roots = (
+        Path('/usr/share/applications'),
+        Path('/usr/local/share/applications'),
+        Path.home() / '.local/share/applications',
+        Path('/var/lib/snapd/desktop/applications'),
+    )
+    entries = {}
+    for root in roots:
+        if not root.is_dir():
+            continue
+        for file in sorted(root.glob('*.desktop')):
+            try:
+                section = False
+                name = ''
+                hidden = False
+                for line in file.read_text(encoding='utf-8', errors='replace').splitlines():
+                    stripped = line.strip()
+                    if stripped.startswith('['):
+                        section = stripped == '[Desktop Entry]'
+                        continue
+                    if not section or '=' not in stripped:
+                        continue
+                    key, _, value = stripped.partition('=')
+                    if key == 'Name' and not name:
+                        name = value.strip()
+                    elif key in ('NoDisplay', 'Hidden') and value.strip().lower() == 'true':
+                        hidden = True
+                        break
+                if name and not hidden:
+                    entries.setdefault(name.casefold(), (name, file.name))
+            except OSError:
+                continue
+    return list(entries.values())
+
+
+def _launch_linux_detached(command):
+    subprocess.Popen(
+        command,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
 
 
 def open_app(app):
@@ -42,8 +102,25 @@ def open_app(app):
             name, destination = find_app(target, [(path.stem, str(path)) for folder in folders
                                                    for path in folder.glob('*.app')])
         subprocess.run(['/usr/bin/open', '-a', destination], check=True, timeout=10)
+    elif sys.platform.startswith('linux'):
+        if target in LINUX_COMMON_APPS:
+            executable = next((shutil.which(cmd) for cmd in LINUX_COMMON_APPS[target] if shutil.which(cmd)), None)
+            if not executable:
+                raise ValueError('Dastur o‘rnatilgan ilovalar orasidan topilmadi.')
+            _launch_linux_detached([executable])
+            name = Path(executable).name
+        elif shutil.which(target):
+            executable = shutil.which(target)
+            _launch_linux_detached([executable])
+            name = Path(executable).name
+        else:
+            name, desktop_id = find_app(target, linux_apps())
+            launcher = shutil.which('gtk-launch')
+            if not launcher:
+                raise ValueError('Linux ilovasini ochish uchun gtk-launch topilmadi.')
+            _launch_linux_detached([launcher, desktop_id])
     else:
-        raise ValueError('Dasturlarni ochish uchun Windows yoki macOS kerak.')
+        raise ValueError('Dasturlarni ochish uchun Windows, macOS yoki Linux kerak.')
     return {'sent':'open_app', 'app':name}
 
 
@@ -129,8 +206,19 @@ def play_youtube(query):
 
 
 def require_desktop_permission(name, *, prompt=False):
+    if sys.platform.startswith('linux'):
+        if not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')):
+            raise ValueError('Grafik ish stoli seansi topilmadi (DISPLAY/WAYLAND_DISPLAY).')
+        if name == 'screen':
+            capture()
+        elif name == 'control':
+            display_size()
+            from pynput import keyboard, mouse
+            keyboard.Controller()
+            mouse.Controller()
+        return
     if sys.platform not in ('win32', 'darwin'):
-        raise ValueError('Kompyuter boshqaruvi Windows va macOS’da mavjud.')
+        raise ValueError('Kompyuter boshqaruvi Windows, macOS va Linux’da mavjud.')
     if sys.platform == 'darwin' and name == 'screen':
         from Quartz import CGPreflightScreenCaptureAccess, CGRequestScreenCaptureAccess
         if not CGPreflightScreenCaptureAccess():
@@ -153,6 +241,19 @@ def enable_physical_coordinates():
             windll.user32.SetProcessDPIAware()
 
 
+def _linux_grab_image():
+    from PIL import Image, ImageGrab
+    if os.environ.get('DISPLAY'):
+        try:
+            return ImageGrab.grab(bbox=None)
+        except OSError:
+            pass
+    if shutil.which('grim') and os.environ.get('WAYLAND_DISPLAY'):
+        result = subprocess.run(['grim', '-t', 'ppm', '-'], capture_output=True, check=True, timeout=5)
+        return Image.open(io.BytesIO(result.stdout))
+    return ImageGrab.grab(bbox=None)
+
+
 def display_size():
     if sys.platform == 'darwin':
         from Quartz import CGDisplayBounds, CGMainDisplayID
@@ -161,12 +262,38 @@ def display_size():
     if sys.platform == 'win32':
         from ctypes import windll
         return windll.user32.GetSystemMetrics(0), windll.user32.GetSystemMetrics(1)
-    raise RuntimeError('Desktop boshqaruvi uchun Windows yoki macOS kerak.')
+    if sys.platform.startswith('linux'):
+        if os.environ.get('DISPLAY'):
+            try:
+                from Xlib import display as xdisplay
+                screen = xdisplay.Display().screen()
+                return int(screen.width_in_pixels), int(screen.height_in_pixels)
+            except Exception:
+                pass
+            if shutil.which('xdotool'):
+                try:
+                    out = subprocess.run(['xdotool', 'getdisplaygeometry'], capture_output=True, text=True, check=True, timeout=3).stdout.strip().split()
+                    if len(out) == 2:
+                        return int(out[0]), int(out[1])
+                except (OSError, ValueError, subprocess.SubprocessError):
+                    pass
+        try:
+            with _linux_grab_image() as frame:
+                return int(frame.size[0]), int(frame.size[1])
+        except Exception as exc:
+            raise RuntimeError('Linux ekran o‘lchamini aniqlab bo‘lmadi.') from exc
+    raise RuntimeError('Desktop boshqaruvi uchun Windows, macOS yoki Linux kerak.')
 
 
 def capture():
     from PIL import ImageGrab
     size = display_size()
+    if sys.platform.startswith('linux'):
+        with _linux_grab_image() as frame:
+            frame.thumbnail((1280, 900))
+            buffer = io.BytesIO()
+            frame.convert('RGB').save(buffer, format='JPEG', quality=72)
+            return buffer.getvalue(), size
     # On macOS a rectangle is in points, even for a Retina display.
     bounds = (0, 0, *size) if sys.platform == 'darwin' else None
     with ImageGrab.grab(bbox=bounds) as frame:

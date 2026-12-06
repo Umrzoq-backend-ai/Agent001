@@ -419,3 +419,50 @@ async def test_gemini_flushes_a_paused_microphone_once_and_resumes():
     finally:
         sender.cancel()
         await asyncio.gather(sender, return_exceptions=True)
+
+
+def test_linux_desktop_controls_and_windows(monkeypatch):
+    from personal_agent import desktop_accessibility, desktop_windows, telegram_desktop
+
+    monkeypatch.setattr(controls.sys, 'platform', 'linux')
+    monkeypatch.setattr(desktop_windows.sys, 'platform', 'linux')
+    monkeypatch.setattr(desktop_accessibility.sys, 'platform', 'linux')
+    monkeypatch.setattr(telegram_desktop.sys, 'platform', 'linux')
+
+    monkeypatch.setenv('DISPLAY', ':1')
+    monkeypatch.delenv('WAYLAND_DISPLAY', raising=False)
+
+    launched = []
+    monkeypatch.setattr(controls.shutil, 'which', lambda name: f'/usr/bin/{name}' if name in ('google-chrome', 'wmctrl', 'gdbus') else None)
+    monkeypatch.setattr(controls, '_launch_linux_detached', lambda cmd: launched.append(cmd))
+    assert controls.open_app('browser') == {'sent': 'open_app', 'app': 'google-chrome'}
+    assert launched == [['/usr/bin/google-chrome']]
+
+    monkeypatch.setattr(controls, 'capture', lambda: (b'jpeg', (1366, 768)))
+    monkeypatch.setattr(controls, 'display_size', lambda: (1366, 768))
+    controls.require_desktop_permission('screen')
+
+    monkeypatch.delenv('DISPLAY', raising=False)
+    with pytest.raises(ValueError, match='Grafik ish stoli'):
+        controls.require_desktop_permission('screen')
+    assert telegram_desktop.desktop_unlocked() is False
+
+    monkeypatch.setenv('DISPLAY', ':1')
+    monkeypatch.setattr(telegram_desktop.shutil, 'which', lambda name: '/usr/bin/gdbus' if name == 'gdbus' else None)
+    monkeypatch.setattr(telegram_desktop.subprocess, 'run', lambda *a, **kw: SimpleNamespace(stdout='(false,)\n'))
+    assert telegram_desktop.desktop_unlocked() is True
+    monkeypatch.setattr(telegram_desktop.subprocess, 'run', lambda *a, **kw: SimpleNamespace(stdout='(true,)\n'))
+    assert telegram_desktop.desktop_unlocked() is False
+
+    monkeypatch.setattr(desktop_windows.shutil, 'which', lambda name: '/usr/bin/wmctrl' if name == 'wmctrl' else None)
+    monkeypatch.setattr(
+        desktop_windows.subprocess,
+        'run',
+        lambda cmd, **kw: SimpleNamespace(
+            stdout='0x02e00003  0 4106   host Chrome\n0x03c0000e -1 6625   host Desktop Icons 1\n',
+            returncode=0,
+        ),
+    )
+    visible = desktop_windows.windows()
+    assert visible == {'4106-0x02e00003': 'Chrome'}
+    assert desktop_windows.activate('4106-0x02e00003', visible) == {'requested': 'Chrome'}

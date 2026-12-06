@@ -1,5 +1,48 @@
 """List visible applications and bring a selected application forward."""
+import os
+import re
+import shutil
+import subprocess
 import sys
+
+
+def linux_windows():
+    """Return {pid-wid: title} for visible Linux desktop windows."""
+    if not os.environ.get('DISPLAY'):
+        return {}
+    results = {}
+    if shutil.which('wmctrl'):
+        try:
+            output = subprocess.run(['wmctrl', '-l', '-p'], capture_output=True, text=True, check=True, timeout=4).stdout
+            for line in output.splitlines():
+                parts = line.split(None, 4)
+                if len(parts) < 5:
+                    continue
+                wid, desktop, pid, _, title = parts
+                if desktop == '-1' or not title.strip():
+                    continue
+                results[f'{pid}-{wid}'] = title.strip()
+            return results
+        except (OSError, subprocess.SubprocessError):
+            pass
+    if shutil.which('xdotool'):
+        try:
+            ids = subprocess.run(['xdotool', 'search', '--onlyvisible', '--name', ''],
+                                 capture_output=True, text=True, check=False, timeout=4).stdout.splitlines()
+            for wid in ids[:60]:
+                wid = wid.strip()
+                if not wid.isdigit():
+                    continue
+                title = subprocess.run(['xdotool', 'getwindowname', wid],
+                                       capture_output=True, text=True, check=False, timeout=2).stdout.strip()
+                if not title:
+                    continue
+                pid = subprocess.run(['xdotool', 'getwindowpid', wid],
+                                     capture_output=True, text=True, check=False, timeout=2).stdout.strip() or '0'
+                results[f'{pid}-{wid}'] = title
+        except (OSError, subprocess.SubprocessError):
+            pass
+    return results
 
 
 def windows():
@@ -8,6 +51,8 @@ def windows():
         return {str(app.processIdentifier()): str(app.localizedName())
                 for app in NSWorkspace.sharedWorkspace().runningApplications()
                 if app.activationPolicy() == NSApplicationActivationPolicyRegular}
+    if sys.platform.startswith('linux'):
+        return linux_windows()
     if sys.platform != 'win32':
         return {}
     import ctypes
@@ -35,6 +80,16 @@ def activate(identifier, seen):
         from AppKit import NSApplicationActivateIgnoringOtherApps, NSRunningApplication
         app = NSRunningApplication.runningApplicationWithProcessIdentifier_(int(identifier))
         ok = app is not None and app.activateWithOptions_(NSApplicationActivateIgnoringOtherApps)
+    elif sys.platform.startswith('linux'):
+        wid = identifier.split('-', 1)[1] if '-' in identifier else identifier
+        if not re.fullmatch(r'0x[0-9a-fA-F]+|[0-9]+', wid):
+            raise ValueError('Oyna identifikatori noto‘g‘ri.')
+        if shutil.which('wmctrl'):
+            ok = subprocess.run(['wmctrl', '-i', '-a', wid], check=False, timeout=5).returncode == 0
+        elif shutil.which('xdotool'):
+            ok = subprocess.run(['xdotool', 'windowactivate', '--sync', wid], check=False, timeout=5).returncode == 0
+        else:
+            ok = False
     else:
         from ctypes import windll, wintypes
         hwnd = wintypes.HWND(int(identifier.split('-')[1]))

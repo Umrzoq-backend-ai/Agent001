@@ -1,7 +1,10 @@
 """Pass explicitly authorized Telegram desktop commands to the local A01 window."""
 import asyncio
 import json
+import os
 import re
+import shutil
+import subprocess
 import sys
 import time
 from uuid import uuid4
@@ -53,6 +56,37 @@ def desktop_unlocked():
         from Quartz import CGSessionCopyCurrentDictionary
         session = CGSessionCopyCurrentDictionary() or {}
         return bool(session.get('kCGSessionOnConsoleKey') and not session.get('CGSSessionScreenIsLocked'))
+    if sys.platform.startswith('linux'):
+        if not (os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY')):
+            return False
+        if shutil.which('gdbus'):
+            try:
+                out = subprocess.run(
+                    ['gdbus', 'call', '--session', '--dest', 'org.gnome.ScreenSaver',
+                     '--object-path', '/org/gnome/ScreenSaver', '--method', 'org.gnome.ScreenSaver.GetActive'],
+                    capture_output=True, text=True, check=False, timeout=2,
+                ).stdout.casefold()
+                if 'true' in out:
+                    return False
+                if 'false' in out:
+                    return True
+            except (OSError, subprocess.SubprocessError):
+                pass
+        if shutil.which('loginctl'):
+            try:
+                session_id = os.environ.get('XDG_SESSION_ID', '').strip()
+                if session_id:
+                    hint = subprocess.run(
+                        ['loginctl', 'show-session', session_id, '-p', 'LockedHint', '--value'],
+                        capture_output=True, text=True, check=False, timeout=2,
+                    ).stdout.strip().casefold()
+                    if hint == 'yes':
+                        return False
+                    if hint == 'no':
+                        return True
+            except (OSError, subprocess.SubprocessError):
+                pass
+        return True
     if sys.platform != 'win32':
         return False
     import ctypes as c
