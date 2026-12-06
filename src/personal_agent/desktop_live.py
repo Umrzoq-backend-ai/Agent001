@@ -20,7 +20,22 @@ from google.genai import types
 
 from . import desktop_controls as controls
 from .desktop_wake import GREETING, WakeListener, is_farewell
-from .voice_common import CONFIG, LIVE_VOICE_LANGUAGE, configured_secret
+from .voice_common import CONFIG, LIVE_VOICE_LANGUAGE, STATE, configured_secret
+
+
+def _live_diag(event, detail=''):
+    """Append concise non-secret live voice diagnostics to data/live-voice.log."""
+    try:
+        path = STATE / 'live-voice.log'
+        if path.is_file() and path.stat().st_size > 262_144:
+            tail = path.read_text(encoding='utf-8', errors='replace').splitlines()[-200:]
+            path.write_text('\n'.join(tail) + '\n', encoding='utf-8')
+        stamp = datetime.now().strftime('%Y-%m-%d %H:%M:%S')
+        line = f'{stamp} {event}' + (f' {str(detail)[:180]}' if detail else '')
+        with path.open('a', encoding='utf-8') as handle:
+            handle.write(line + '\n')
+    except OSError:
+        pass
 
 
 def _duckduckgo_fallback(query):
@@ -195,10 +210,10 @@ def session_config(mode, voice, provider='gemini', *, cameras=False):
             f"Current local time: {datetime.now(ZoneInfo(CONFIG['timezone'])).isoformat()}.",
         input_audio_transcription={}, output_audio_transcription={},
         realtime_input_config={'automatic_activity_detection': {
-            'start_of_speech_sensitivity': 'START_SENSITIVITY_HIGH',
-            'end_of_speech_sensitivity': 'END_SENSITIVITY_HIGH',
-            'prefix_padding_ms': 150,
-            'silence_duration_ms': 400,
+            'start_of_speech_sensitivity': 'START_SENSITIVITY_UNSPECIFIED',
+            'end_of_speech_sensitivity': 'END_SENSITIVITY_UNSPECIFIED',
+            'prefix_padding_ms': 250,
+            'silence_duration_ms': 650,
         }},
         speech_config={'voice_config': {'prebuilt_voice_config': {'voice_name': voice}}},
         tools=[{'function_declarations': declarations}])
@@ -236,6 +251,8 @@ class Audio:
         self._live_gate = False
         self._noise_floor = 0.01
         self._speech_until = 0.
+        self._buffering = False
+        self._barge_hits = 0
 
     def open(self, stack, input_rate=16000):
         import sounddevice as sd
@@ -262,14 +279,15 @@ class Audio:
 
         try:
             stack.enter_context(sd.RawOutputStream(device=self.output_device, samplerate=speaker_rate,
-                channels=self.output_channels, latency='low', dtype='int16',
-                blocksize=speaker_rate // 50, callback=self.play))
+                channels=self.output_channels, latency=.04, dtype='int16',
+                blocksize=speaker_rate // 25, callback=self.play))
             stack.enter_context(sd.RawInputStream(device=self.input_device, samplerate=self.mic_rate,
-                channels=self.input_channels, latency='low', dtype='int16',
+                channels=self.input_channels, latency=.04, dtype='int16',
                 blocksize=self.mic_rate // 25, callback=self.record))
         except sd.PortAudioError as error:
             raise ValueError('Ovoz oqimi ochilmadi. Audio qurilmalarini va operatsion tizimdagi mikrofon ruxsatini tekshiring.') from error
         self._live_gate = True
+        _live_diag('audio_open', f'in={self.mic_rate}/{self.input_channels} out={self.output_rate}/{self.output_channels} headphones={self.headphones}')
 
     def record(self, data, frames, timing, status):
         # Check the start of the captured block so a delayed ADC callback can't
@@ -304,27 +322,38 @@ class Audio:
         if overlap:
             candidate = self._near_end(*overlap, reference)
             with self.lock:
+                if candidate is not None and self._live_gate:
+                    cand_samples = np.frombuffer(candidate, dtype='<i2').astype(np.float32) / 32768
+                    cand_rms = float(np.sqrt(np.mean(cand_samples ** 2))) if len(cand_samples) else 0.
+                    if cand_rms < max(0.055, min(self._noise_floor, 0.025) * 2.8):
+                        candidate = None
                 previous, self.voice_candidate = self.voice_candidate, candidate
                 if candidate is not None and overlap[0] < self.barge_until:
                     chunk = candidate
                 elif candidate is not None and previous is not None:
-                    self.barge_in = True
-                    self.barge_until = overlap[0] + .48
-                    self.voice_candidate = None
-                    chunk = previous + candidate
+                    self._barge_hits += 1
+                    if not self._live_gate or self._barge_hits >= 3:
+                        self.barge_in = True
+                        self.barge_until = overlap[0] + .48
+                        self.voice_candidate = None
+                        self._barge_hits = 0
+                        chunk = previous + candidate
+                elif candidate is None:
+                    self._barge_hits = 0
         if chunk is not None:
             samples = np.frombuffer(chunk, dtype='<i2')
             quiet, loud = int(samples.min()), int(samples.max())
             self.input_peak = max(abs(quiet), loud) / 32768
             if self._live_gate and len(samples) >= 320:
                 rms = float(np.sqrt(np.mean((samples.astype(np.float32) / 32768) ** 2)))
-                threshold = max(0.012, self._noise_floor * 2.1)
+                floor = min(self._noise_floor, 0.020)
+                threshold = max(0.010, floor * 1.55)
                 now = time.monotonic()
-                if rms >= threshold or self.input_peak >= threshold * 2.2:
-                    self._speech_until = now + 0.55
+                if rms >= threshold or self.input_peak >= threshold * 2.1:
+                    self._speech_until = now + 1.15
                     self.last_audible_input = now
                 else:
-                    self._noise_floor = 0.96 * self._noise_floor + 0.04 * min(rms, 0.08)
+                    self._noise_floor = 0.96 * self._noise_floor + 0.04 * min(rms, 0.05)
                     if now > self._speech_until:
                         return None
             elif self.input_peak >= .005:
@@ -375,8 +404,11 @@ class Audio:
         starts = time.monotonic() + delay
         capacity = frames * 2
         with self.lock:
-            chunk = bytes(self.playback[:capacity])
-            del self.playback[:len(chunk)]
+            if self._buffering:
+                chunk = b''
+            else:
+                chunk = bytes(self.playback[:capacity])
+                del self.playback[:len(chunk)]
             self.played.append((starts, starts + frames / self.output_rate, chunk))
             if chunk and not self.headphones:
                 self.mic.clear()
@@ -420,9 +452,14 @@ class Audio:
         else:
             chunk = self.output_converter.resample_chunk(samples).tobytes()
         with self.lock:
+            was_empty = not self.playback
             if chunk and not self.headphones:
                 self.mic.clear()
+            if self._live_gate and was_empty and not final:
+                self._buffering = True
             self.playback.extend(chunk)
+            if self._buffering and (final or len(self.playback) >= int(self.output_rate * 2 * 0.14)):
+                self._buffering = False
             overflow = len(self.playback) - self.output_rate * 2 * 15
             if overflow > 0:
                 del self.playback[:overflow]
@@ -430,6 +467,8 @@ class Audio:
     def interrupt(self):
         with self.lock:
             self.playback.clear()
+            self._buffering = False
+            self._barge_hits = 0
             if any(chunk for _, _, chunk in self.played):
                 self.echo_reference = tuple(self.played)
             self.played.clear()
@@ -580,6 +619,7 @@ class DesktopLive:
             low = detail.lower()
             if any(term in low for term in ('exceeded your current quota', 'resource_exhausted', 'quota')):
                 detail = 'Gemini Live API kvotasi tugagan. Sozlamalarda boshqa Gemini API kalitini kiriting yoki billingni tekshiring.'
+            _live_diag('worker_error', detail)
             with self.lock:
                 self.error = detail if not self.cancelled.is_set() else ''
         finally:
@@ -648,6 +688,7 @@ class DesktopLive:
                     self.audio = audio
                     self.phase = 'live'
                     self.connected_at = time.monotonic()
+                _live_diag('session_live', f'provider={provider} model={model} mode={self.mode}')
                 if provider == 'openrouter':
                     self.frame_lock = asyncio.Lock()
                     async with asyncio.timeout(max(1, int(CONFIG['max_call_minutes'])) * 60):
@@ -888,6 +929,7 @@ class DesktopLive:
                         user_text = ''
                     with self.lock:
                         if content.interrupted:
+                            _live_diag('server_interrupted')
                             audio.interrupt()
                         elif message.data:
                             self.response_in_progress = True
@@ -901,6 +943,7 @@ class DesktopLive:
                         if transcript and transcript.text:
                             self.log(kind, transcript.text, continuation=True)
                     if content.turn_complete:
+                        _live_diag('turn_complete')
                         with self.lock:
                             if self.events:
                                 self.events[-1]['open'] = False

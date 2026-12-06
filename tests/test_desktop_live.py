@@ -538,9 +538,37 @@ def test_live_noise_gate_flushes_silence_after_speech_tail(monkeypatch):
 
     audio.mic.append(speech)
     assert audio.pop_audio() is not None
-    clock[0] = 100.2
+    clock[0] = 100.5
     audio.mic.append(ambient)
     assert audio.pop_audio() is not None
-    clock[0] = 100.7
+    clock[0] = 101.4
     audio.mic.append(ambient)
     assert audio.pop_audio() is None
+
+
+def test_live_output_jitter_prebuffer_prevents_midword_silence_gaps():
+    import numpy as np
+
+    audio = live.Audio()
+    audio.output_rate = 16000
+    audio.output_converter = Mock()
+    audio.output_converter.resample_chunk.side_effect = lambda frames, **kw: frames
+    audio._live_gate = True
+
+    small = (np.ones(480, dtype=np.int16) * 2000).tobytes()
+    out = bytearray(len(small))
+    timing = SimpleNamespace(outputBufferDacTime=10.04, currentTime=10.0)
+
+    audio.output(small)
+    audio.play(out, 480, timing, None)
+    assert not any(out)
+
+    for _ in range(5):
+        audio.output(small)
+    audio.play(out, 480, timing, None)
+    assert bytes(out) == small
+
+    audio.playback.clear()
+    audio.output(small, final=True)
+    audio.play(out, 480, timing, None)
+    assert bytes(out) == small
