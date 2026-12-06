@@ -19,8 +19,9 @@ from .voice_common import (APP_HOME, CONFIG, HERMES_HOME, configured_secret, fin
 
 CLAUDE_MODELS = ['claude-sonnet-4-6', 'claude-sonnet-5', 'claude-opus-5-5', 'claude-opus-5',
                  'claude-opus-4-8', 'claude-opus-4-7', 'claude-opus-4-6', 'claude-haiku-4-5-20251001']
-GEMINI_MODELS = ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-3.8-flash', 'gemini-3.7-flash',
-                 'gemini-3.6-flash', 'gemini-3.5-flash', 'gemini-3.1-pro-preview', 'gemini-3-pro-preview']
+GEMINI_MODELS = ['gemini-3.8-flash', 'gemini-3.5-flash-lite', 'gemini-3.1-flash-lite',
+                 'gemini-3.7-flash', 'gemini-3.6-flash', 'gemini-3.5-flash',
+                 'gemini-3.1-pro-preview', 'gemini-3-flash-preview']
 AI_MODELS = {
     'openai-codex': ['gpt-5.4', 'gpt-5.4-mini', 'gpt-6-sol', 'gpt-6-luna',
                      'gpt-5.6-sol', 'gpt-5.6-terra', 'gpt-5.6-luna', 'gpt-5.5', 'gpt-6.1-terra'],
@@ -421,12 +422,87 @@ class DesktopSetup:
         self.wizard.auth = {'phase':'idle','urls':[],'code':'','provider':''}
         return result
 
+    @staticmethod
+    def _hermes_env_snapshot():
+        env_path = HERMES_HOME / '.env'
+        return env_path.read_bytes() if env_path.is_file() else None
+
+    @staticmethod
+    def _restore_hermes_env(snapshot):
+        env_path = HERMES_HOME / '.env'
+        if snapshot is None:
+            env_path.unlink(missing_ok=True)
+        else:
+            env_path.parent.mkdir(parents=True, exist_ok=True)
+            env_path.write_bytes(snapshot)
+            if os.name != 'nt':
+                env_path.chmod(0o600)
+
+    @staticmethod
+    def _sync_hermes_provider_env(provider, key=''):
+        """Keep HERMES_HOME/.env aligned with the active AI route so Hermes gateway workers see its key."""
+        from dotenv import dotenv_values, set_key, unset_key
+        from filelock import FileLock
+
+        env_path = HERMES_HOME / '.env'
+        env_path.parent.mkdir(parents=True, exist_ok=True)
+        provider_vars = {'gemini': 'GEMINI_API_KEY', 'openrouter': 'OPENROUTER_API_KEY', 'anthropic': 'ANTHROPIC_API_KEY'}
+        active_var = provider_vars.get(provider) if (provider != 'anthropic' or CONFIG.get('anthropic_api_enabled') or key) else None
+        changed = False
+        with FileLock(str(env_path) + '.lock', timeout=10):
+            existing = dotenv_values(env_path, interpolate=False) if env_path.is_file() else {}
+            for var in ('GEMINI_API_KEY', 'OPENROUTER_API_KEY', 'ANTHROPIC_API_KEY'):
+                if var == active_var and key:
+                    if existing.get(var) != key.strip():
+                        set_key(str(env_path), var, key.strip())
+                        changed = True
+                elif var in existing:
+                    unset_key(str(env_path), var)
+                    changed = True
+            if env_path.is_file() and os.name != 'nt':
+                env_path.chmod(0o600)
+        if changed:
+            DesktopSetup._stop_hermes_gateway()
+
+    @staticmethod
+    def _stop_hermes_gateway():
+        """Stop an idle/stale Hermes gateway for HERMES_HOME so updated .env credentials load cleanly."""
+        import json as _json
+        import signal
+
+        pid_file = HERMES_HOME / 'gateway.pid'
+        if not pid_file.is_file():
+            return
+        try:
+            info = _json.loads(pid_file.read_text(encoding='utf-8'))
+        except (OSError, ValueError):
+            return
+        pid = info.get('pid')
+        recorded_home = info.get('hermes_home')
+        if not isinstance(pid, int) or pid <= 1 or recorded_home != str(HERMES_HOME):
+            return
+        try:
+            hermes_bin = find_hermes()
+            if hermes_bin.is_file():
+                subprocess.run([str(hermes_bin), 'gateway', 'stop'], env=hermes_environment(),
+                               stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                               timeout=10, check=False)
+                return
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        if os.name != 'nt':
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except OSError:
+                pass
+
     async def verify_login(self, auth_task):
         await asyncio.shield(auth_task)
         async with self.ai_lock:
             if self.wizard.auth_task is not auth_task or self.wizard.auth.get('phase') != 'connected':
                 return
             self.ai_credential = (self.wizard.auth['provider'], True)
+            await asyncio.to_thread(self._sync_hermes_provider_env, self.wizard.auth['provider'], '')
             self.ai_check = {'phase':'running'}
             try:
                 await self.test_ai()
@@ -457,29 +533,39 @@ class DesktopSetup:
         provider = CONFIG.get('hermes_provider')
         if api is None and (not CONFIG.get('ai_connected') or not self.credentials_available(provider)):
             raise ValueError('Avval AI hisobini ulang.')
+        snapshot = None
+        if api is not None:
+            snapshot = await asyncio.to_thread(self._hermes_env_snapshot)
+            await asyncio.to_thread(self._sync_hermes_provider_env, api[0], api[1])
         try:
-            result = await asyncio.wait_for(run_task('Respond with one short Uzbek greeting. Use no tools.',
-                session_key='setup-test', learn=False, model=model, api=api), 40 if model else 55)
-        except TimeoutError:
-            raise ValueError('AI javobi kutilgan vaqtda kelmadi. Ulanishni tekshirib, qayta sinang.') from None
-        answer = (result.get('text') or '').strip()
-        if not result.get('ok') or not answer:
+            try:
+                result = await asyncio.wait_for(run_task('Respond with one short Uzbek greeting. Use no tools.',
+                    session_key='setup-test', learn=False, model=model, api=api), 40 if model else 55)
+            except TimeoutError:
+                raise ValueError('AI javobi kutilgan vaqtda kelmadi. Ulanishni tekshirib, qayta sinang.') from None
+            answer = (result.get('text') or '').strip()
+            if not result.get('ok') or not answer:
+                if model is None:
+                    await self.check_ai_credentials()
+                    save_config({'ai_verified':False})
+                    if self.ai_credential == (CONFIG.get('hermes_provider'), False):
+                        self.wizard.auth = {'phase':'idle','urls':[],'code':'','provider':''}
+                    if not self.credentials_available(provider):
+                        raise ValueError('AI hisobining sessiyasi tugagan. Hisobga qayta kiring.')
+                detail = f"{result.get('error') or ''} {result.get('text') or ''}".lower()
+                if any(term in detail for term in ('429', 'rate limit', 'quota', 'resource_exhausted', 'retry after', 'insufficient credits')):
+                    raise ValueError('AI xizmatida limit yoki balans tugagan. Hisobdagi foydalanish holatini tekshiring.')
+                if any(term in detail for term in ('model_not_found', 'model not found', 'unsupported model', '404')):
+                    raise ValueError('Bu model hisobingizda mavjud emas. Ro‘yxatdan boshqa model tanlab sinang.')
+                raise ValueError('AI javob bermadi. Model, API kaliti yoki obunadagi foydalanish huquqini tekshiring.')
             if model is None:
-                await self.check_ai_credentials()
-                save_config({'ai_verified':False})
-                if self.ai_credential == (CONFIG.get('hermes_provider'), False):
-                    self.wizard.auth = {'phase':'idle','urls':[],'code':'','provider':''}
-                if not self.credentials_available(provider):
-                    raise ValueError('AI hisobining sessiyasi tugagan. Hisobga qayta kiring.')
-            detail = (result.get('error') or '').lower()
-            if any(term in detail for term in ('429', 'rate limit', 'quota', 'insufficient credits')):
-                raise ValueError('AI xizmatida limit yoki balans tugagan. Hisobdagi foydalanish holatini tekshiring.')
-            if any(term in detail for term in ('model_not_found', 'model not found', 'unsupported model')):
-                raise ValueError('Bu model hisobingizda mavjud emas. Ro‘yxatdan boshqa model tanlab sinang.')
-            raise ValueError('AI javob bermadi. Model, API kaliti yoki obunadagi foydalanish huquqini tekshiring.')
-        if model is None:
-            save_config({'ai_verified':True})
-        return {'text':answer[:500]}
+                save_config({'ai_verified':True})
+            return {'text':answer[:500]}
+        except Exception:
+            if api is not None:
+                await asyncio.to_thread(self._restore_hermes_env, snapshot)
+                await asyncio.to_thread(self._stop_hermes_gateway)
+            raise
 
     async def router(self, key, model):
         if not re.fullmatch(r'[A-Za-z0-9_.:/-]{1,120}', model):

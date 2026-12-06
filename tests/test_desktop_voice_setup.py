@@ -212,3 +212,38 @@ async def test_gemini_ai_provider_saves_secret_and_isolates_runner(monkeypatch):
     assert out['ok']
     assert captured['args'][captured['args'].index('--provider') + 1] == 'gemini'
     assert captured['env']['GEMINI_API_KEY'] == 'AIzaSyConfigKey1234567890'
+
+
+@pytest.mark.asyncio
+async def test_gemini_test_ai_syncs_and_restores_hermes_env(monkeypatch, tmp_path):
+    from personal_agent import hermes_tasks as tasks
+
+    hermes_dir = tmp_path / 'hermes-profile'
+    hermes_dir.mkdir()
+    monkeypatch.setattr(setup, 'HERMES_HOME', hermes_dir)
+    assert setup.AI_MODELS['gemini'][0] == 'gemini-3.8-flash'
+
+    desktop = object.__new__(setup.DesktopSetup)
+    desktop.wizard = setup.SetupWizard()
+    desktop.ai_credential = None
+
+    async def ok_run(*args, **kwargs):
+        assert (hermes_dir / '.env').is_file()
+        assert 'AIzaSyGoodKey123456' in (hermes_dir / '.env').read_text(encoding='utf-8')
+        return {'ok': True, 'text': 'Salom!'}
+
+    monkeypatch.setattr(tasks, 'run_task', ok_run)
+    res = await desktop.test_ai(model='gemini-3.8-flash', api=('gemini', 'AIzaSyGoodKey123456'))
+    assert res == {'text': 'Salom!'}
+
+    async def fail_run(*args, **kwargs):
+        return {'ok': False, 'text': '', 'error': 'RESOURCE_EXHAUSTED 429 quota'}
+
+    monkeypatch.setattr(tasks, 'run_task', fail_run)
+    with pytest.raises(ValueError, match='limit yoki balans tugagan'):
+        await desktop.test_ai(model='gemini-3.8-flash', api=('gemini', 'AIzaSyBadKey1234567'))
+    assert 'AIzaSyBadKey1234567' not in (hermes_dir / '.env').read_text(encoding='utf-8')
+    assert 'AIzaSyGoodKey123456' in (hermes_dir / '.env').read_text(encoding='utf-8')
+
+    desktop._sync_hermes_provider_env('openai-codex', '')
+    assert 'GEMINI_API_KEY' not in (hermes_dir / '.env').read_text(encoding='utf-8')

@@ -201,7 +201,7 @@
   const actions = {point:'Kursor bilan ko‘rsatildi', click:'Bosildi', double_click:'Ikki marta bosildi',
     right_click:'Kontekst menyusi ochish buyrug‘i', scroll:'Sahifa aylantirildi', drag:'Sudrash buyrug‘i',
     type:'Matn kiritildi', shortcut:'Tugmalar bosildi', open_app:'Dastur ochish buyrug‘i Windows yoki Mac’ga yuborildi',
-    open_url:'Sayt brauzerga yuborildi', search_web:'Qidiruv brauzerga yuborildi'};
+    open_url:'Sayt brauzerga yuborildi', search_web:'Internetdan fonda ma’lumot izlandi'};
   let active = false, busy = false, polling = false, lastEvents = '';
   let revision = 0;
   let shownMark = 0;

@@ -466,3 +466,81 @@ def test_linux_desktop_controls_and_windows(monkeypatch):
     visible = desktop_windows.windows()
     assert visible == {'4106-0x02e00003': 'Chrome'}
     assert desktop_windows.activate('4106-0x02e00003', visible) == {'requested': 'Chrome'}
+
+
+@pytest.mark.asyncio
+async def test_live_search_web_stays_in_background_without_opening_browser(monkeypatch):
+    monkeypatch.setitem(live.CONFIG, 'desktop_permissions', {'screen': True, 'control': True})
+    browser = Mock()
+    monkeypatch.setattr(controls, 'open_url', browser)
+    monkeypatch.setattr(controls, 'search_web', browser)
+    monkeypatch.setattr(live, 'background_web_search', lambda query: {'summary': f'Natija: {query}'})
+
+    for mode in ('voice', 'screen', 'control'):
+        cfg = live.session_config(mode, 'Rasalgethi')
+        names = {f.name for f in cfg.tools[0].function_declarations}
+        assert 'search_web' in names
+        agent = live.DesktopLive(Mock())
+        agent.mode = mode
+        result = await agent._tool(types.FunctionCall(name='search_web', args={'query': 'Toshkent ob-havo'}))
+        assert result == {'summary': 'Natija: Toshkent ob-havo'}
+    browser.assert_not_called()
+
+
+def test_background_web_search_falls_back_to_http_when_gemini_fails(monkeypatch):
+    monkeypatch.setattr(live, 'configured_secret', lambda name: 'AIzaFixtureKey123456' if name == 'GEMINI_API_KEY' else None)
+
+    class FailingClient:
+        def __init__(self, *args, **kwargs):
+            pass
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        class models:
+            @staticmethod
+            def generate_content(**kwargs):
+                raise OSError('quota exhausted')
+
+    monkeypatch.setattr(live.genai, 'Client', FailingClient)
+
+    class FakeResponse:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+        def read(self, _limit=None):
+            return b'<table><tr><td class="result-snippet">Toshkent +12 C, quyoshli</td></tr></table>'
+
+    monkeypatch.setattr(live, 'urlopen', lambda req, timeout=10: FakeResponse())
+    result = live.background_web_search('Toshkent ob-havo')
+    assert 'Toshkent +12 C' in result['summary']
+
+
+def test_live_noise_gate_flushes_silence_after_speech_tail(monkeypatch):
+    import numpy as np
+
+    audio = live.Audio()
+    audio.mic_rate = audio.output_rate = 16000
+    audio.input_converter = Mock()
+    audio.input_converter.resample_chunk.side_effect = lambda frames: frames
+    audio._live_gate = True
+    clock = [100.0]
+    monkeypatch.setattr(live.time, 'monotonic', lambda: clock[0])
+
+    speech = (np.ones(480, dtype=np.int16) * 4000).tobytes()
+    ambient = (np.ones(480, dtype=np.int16) * 80).tobytes()
+
+    audio.mic.append(speech)
+    assert audio.pop_audio() is not None
+    clock[0] = 100.2
+    audio.mic.append(ambient)
+    assert audio.pop_audio() is not None
+    clock[0] = 100.7
+    audio.mic.append(ambient)
+    assert audio.pop_audio() is None

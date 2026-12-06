@@ -86,7 +86,7 @@
           : status.platform==='win32' ? action('Mikrofon sozlamalarini ochish','permission-settings') : '');
     case 'ai': {
       const defaults = {'openai-codex':'gpt-5.4', anthropic:'claude-sonnet-4-6',
-        'anthropic-subscription':'claude-sonnet-4-6', gemini:'gemini-2.5-flash', openrouter:status.router_model};
+        'anthropic-subscription':'claude-sonnet-4-6', gemini:'gemini-3.8-flash', openrouter:status.router_model};
       const model = selectedProvider()===provider ? status.ai_model :
         (status.ai_model_preferences?.[provider] || defaults[provider]);
       const models = provider==='openrouter' ? routerModels : status.ai_models?.[provider];
@@ -99,7 +99,7 @@
             ? '<p>Hermes orqali kirish uchun Claude Max va qo‘shimcha foydalanish krediti kerak.</p>' +
               '<label class="setup-check"><input name="claude-consent" type="checkbox"> Claude Max va qo‘shimcha kreditdan foydalanishni tasdiqlayman</label>'
             : provider==='gemini'
-              ? '<p>Google AI Studio API kalitini kiriting (Google Pro/bepul loyihadagi API kaliti ishlaydi; oddiy veb-obuna API bermaydi).</p>' +
+              ? '<p>Google AI Studio API kalitini kiriting. Oddiy Google Pro veb-obunasi API bermaydi, lekin istalgan Google akkauntingizdan AI Studio’da alohida API kaliti olib shu yerga ulashingiz mumkin.</p>' +
                 field('Gemini API kaliti','key',status.gemini_key_present ? 'Kalit saqlangan (almashtirish ixtiyoriy)' : 'AIza…','password') +
                 link('Google AI Studio’da kalit yaratish','https://aistudio.google.com/apikey')
             : field('API kaliti','key','','password') +
