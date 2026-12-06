@@ -572,3 +572,18 @@ def test_live_output_jitter_prebuffer_prevents_midword_silence_gaps():
     audio.output(small, final=True)
     audio.play(out, 480, timing, None)
     assert bytes(out) == small
+
+
+def test_near_end_ignores_short_playback_tail_without_negative_slice_crash():
+    import numpy as np
+
+    audio = live.Audio()
+    audio.mic_rate = 44100
+    audio.output_rate = 44100
+    mic_frame = (np.ones(1764, dtype=np.int16) * 2500).tobytes()
+    # Short tail chunk whose recorded frame span extends past actual sample duration.
+    short_tail = (np.ones(400, dtype=np.int16) * 500).tobytes()
+    captured = 10.30
+    blocks = [(9.98, 10.02, short_tail)]
+    result = audio._near_end(captured, mic_frame, blocks)
+    assert result is None or isinstance(result, bytes)

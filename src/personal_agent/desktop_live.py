@@ -252,6 +252,7 @@ class Audio:
         self._noise_floor = 0.01
         self._speech_until = 0.
         self._buffering = False
+        self._turn_open = False
         self._barge_hits = 0
 
     def open(self, stack, input_rate=16000):
@@ -302,7 +303,8 @@ class Audio:
             samples = np.frombuffer(data, dtype='<i2').reshape(-1, self.input_channels)
             data = samples.astype(np.int32).mean(axis=1).astype('<i2').tobytes()
         with self.lock:
-            if self.headphones or (not self.playback and captured >= self.echo_until):
+            extra_tail = 0.22 if self._live_gate else 0.0
+            if self.headphones or (not self.playback and captured >= self.echo_until + extra_tail):
                 self.mic.append(bytes(data))
                 self.overlap.clear()
                 self.voice_candidate = None
@@ -311,7 +313,8 @@ class Audio:
 
     def echo_blocked(self):
         with self.lock:
-            return not self.headphones and bool(self.playback or time.monotonic() < self.echo_until)
+            extra_tail = 0.22 if self._live_gate else 0.0
+            return not self.headphones and bool(self.playback or time.monotonic() < self.echo_until + extra_tail)
 
     def pop_audio(self):
         import numpy as np
@@ -381,6 +384,8 @@ class Audio:
             samples = np.frombuffer(raw, dtype='<i2').astype(np.float32) / 32768
             first = max(0, round((start - origin) * grid_rate))
             last = min(len(far), round((start - origin + len(samples) / self.output_rate) * grid_rate))
+            if last <= first:
+                continue
             positions = (origin - start + np.arange(first, last) / grid_rate) * self.output_rate
             far[first:last] = np.interp(positions, np.arange(len(samples)), samples, left=0, right=0)
         windows = np.lib.stride_tricks.sliding_window_view(far, grid_length)
@@ -452,14 +457,16 @@ class Audio:
         else:
             chunk = self.output_converter.resample_chunk(samples).tobytes()
         with self.lock:
-            was_empty = not self.playback
             if chunk and not self.headphones:
                 self.mic.clear()
-            if self._live_gate and was_empty and not final:
+            if self._live_gate and not self._turn_open and not final:
+                self._turn_open = True
                 self._buffering = True
             self.playback.extend(chunk)
-            if self._buffering and (final or len(self.playback) >= int(self.output_rate * 2 * 0.14)):
+            if self._buffering and (final or len(self.playback) >= int(self.output_rate * 2 * 0.08)):
                 self._buffering = False
+            if final:
+                self._turn_open = False
             overflow = len(self.playback) - self.output_rate * 2 * 15
             if overflow > 0:
                 del self.playback[:overflow]
@@ -468,6 +475,7 @@ class Audio:
         with self.lock:
             self.playback.clear()
             self._buffering = False
+            self._turn_open = False
             self._barge_hits = 0
             if any(chunk for _, _, chunk in self.played):
                 self.echo_reference = tuple(self.played)
@@ -614,12 +622,13 @@ class DesktopLive:
         except asyncio.CancelledError:
             pass
         except Exception as exc:
+            import traceback
             from .knowledge import scrub
             detail = scrub(str(exc))[:240]
             low = detail.lower()
             if any(term in low for term in ('exceeded your current quota', 'resource_exhausted', 'quota')):
                 detail = 'Gemini Live API kvotasi tugagan. Sozlamalarda boshqa Gemini API kalitini kiriting yoki billingni tekshiring.'
-            _live_diag('worker_error', detail)
+            _live_diag('worker_error', f'{detail}\n{scrub(traceback.format_exc()[-800:])}')
             with self.lock:
                 self.error = detail if not self.cancelled.is_set() else ''
         finally:
@@ -763,7 +772,7 @@ class DesktopLive:
     async def _share(self, session):
         while True:
             await self._frame(session, skip_unchanged=True)
-            await asyncio.sleep(1.25)
+            await asyncio.sleep(2.0)
 
     async def _tool(self, call):
         args = call.args or {}
