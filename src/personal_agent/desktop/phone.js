@@ -137,7 +137,7 @@
     if (!token) throw new Error('QR kod orqali kompyuteringizni ulang.');
     const {projects} = await request('status');
     const project = form.elements.project;
-    project.replaceChildren(new Option('A01', ''), ...projects.map(row => new Option(row.name, row.id)));
+    project.replaceChildren(new Option('Agent001', ''), ...projects.map(row => new Option(row.name, row.id)));
     connection('Kompyuterga ulandi', 'ready');
     pairing.hidden = true;
     select('#workspace').hidden = false;

@@ -1,5 +1,6 @@
 """Native setup routes. Only the desktop webview can invoke these handlers."""
 import asyncio
+import contextlib
 import os
 import re
 import subprocess
@@ -327,14 +328,22 @@ class DesktopSetup:
                 try:
                     # Help exits before Hermes repairs an interrupted install or loads the profile.
                     process = await asyncio.create_subprocess_exec(str(candidate), 'config', 'set', 'auth.adopt_external_logins', 'false',
-                        env=env, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.DEVNULL,
+                        env=env, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
                         creationflags=flags)
                     try:
-                        if await asyncio.wait_for(process.wait(), min(remaining, per_candidate)) == 0:
+                        out, _ = await asyncio.wait_for(process.communicate(), min(remaining, per_candidate))
+                        if process.returncode == 0:
                             return candidate
+                        snippet = out.decode('utf-8', errors='replace')[-600:]
+                        with contextlib.suppress(OSError):
+                            with INSTALL_LOG.open('ab') as log:
+                                log.write(f'\n[probe] candidate={candidate} rc={process.returncode}\n{snippet}\n'.encode('utf-8', errors='replace'))
                     finally:
                         await stop_process(process)
-                except (OSError, TimeoutError):
+                except (OSError, TimeoutError) as exc:
+                    with contextlib.suppress(OSError):
+                        with INSTALL_LOG.open('ab') as log:
+                            log.write(f'\n[probe] candidate={candidate} error={type(exc).__name__}\n'.encode('utf-8', errors='replace'))
                     continue
             return None
 
