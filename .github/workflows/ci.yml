@@ -59,10 +59,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2025, macos-15-intel, macos-15]
+        os: [ubuntu-22.04, windows-2025, macos-15-intel, macos-15]
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
+      - if: runner.os == 'Linux'
+        run: uv sync --python 3.11 --frozen --extra desktop --extra calls --extra dev
       - if: runner.os == 'Windows'
         run: uv sync --python 3.11 --frozen --extra desktop --extra calls --extra dev
       - if: runner.os == 'macOS'
@@ -71,7 +73,12 @@ jobs:
         run: uv run --no-sync python -m playwright install chromium webkit
       - if: runner.os == 'Windows'
         run: uv run --no-sync python -m playwright install webkit
-      - run: uv run --no-sync python scripts/verify-desktop-setup.py
+      - if: runner.os != 'Linux'
+        run: uv run --no-sync python scripts/verify-desktop-setup.py
+      - if: runner.os == 'Linux'
+        run: |
+          uv run --no-sync python scripts/build_desktop.py
+          uv run --no-sync python scripts/verify-desktop-package.py --linux
       - if: runner.os == 'Windows'
         run: choco install nsis -y
       - if: runner.os == 'Windows'
@@ -84,23 +91,29 @@ jobs:
       - if: runner.os == 'macOS'
         run: |
           uv run --no-sync python scripts/build_desktop.py
-          uv run --no-sync python scripts/build_dmg.py dist/A01-macOS.zip dist/A01-macOS.dmg
+          uv run --no-sync python scripts/build_dmg.py dist/Agent001-macOS.zip dist/Agent001-macOS.dmg
           uv run --no-sync python scripts/verify-desktop-package.py --dmg
+      - if: runner.os == 'Linux' && startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@v4
+        with:
+          name: a01-release-linux
+          path: dist/Agent001-Linux.zip
+          if-no-files-found: error
       - if: runner.os == 'Windows' && startsWith(github.ref, 'refs/tags/v')
         uses: actions/upload-artifact@v4
         with:
           name: a01-release-windows
           path: |
-            dist/A01-Setup.exe
-            dist/A01-Windows.zip
+            dist/Agent001-Setup.exe
+            dist/Agent001-Windows.zip
           if-no-files-found: error
       - if: matrix.os == 'macos-15-intel' && startsWith(github.ref, 'refs/tags/v')
         uses: actions/upload-artifact@v4
         with:
           name: a01-release-macos
           path: |
-            dist/A01-macOS.zip
-            dist/A01-macOS.dmg
+            dist/Agent001-macOS.zip
+            dist/Agent001-macOS.dmg
           if-no-files-found: error
   android-package:
     runs-on: ubuntu-latest
@@ -152,6 +165,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd dist
-          sha256sum A01-Setup.exe A01-Windows.zip A01-macOS.zip A01-macOS.dmg A01-source.zip > SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "A01 $GITHUB_REF_NAME" --generate-notes \
-            A01-Setup.exe A01-Windows.zip A01-macOS.zip A01-macOS.dmg A01-source.zip SHA256SUMS.txt
+          sha256sum Agent001-Setup.exe Agent001-Windows.zip Agent001-macOS.zip Agent001-macOS.dmg Agent001-Linux.zip Agent001-source.zip > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "Agent001 $GITHUB_REF_NAME" --generate-notes \
+            Agent001-Setup.exe Agent001-Windows.zip Agent001-macOS.zip Agent001-macOS.dmg Agent001-Linux.zip Agent001-source.zip SHA256SUMS.txt

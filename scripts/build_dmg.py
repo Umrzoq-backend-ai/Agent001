@@ -14,12 +14,12 @@ def make_dmg(archive: Path, destination: Path):
     with tempfile.TemporaryDirectory(prefix='a01-dmg-') as folder:
         staging = Path(folder)
         subprocess.run(['ditto', '-x', '-k', str(archive), str(staging)], check=True)
-        launcher = staging / 'A01.app/Contents/MacOS/A01'
+        launcher = staging / 'Agent001.app/Contents/MacOS/Agent001'
         if not launcher.is_file() or not launcher.stat().st_mode & 0o111:
-            raise ValueError('The archive must contain a runnable A01.app bundle.')
+            raise ValueError('The archive must contain a runnable Agent001.app bundle.')
         (staging / 'Applications').symlink_to('/Applications', target_is_directory=True)
         subprocess.run([
-            'hdiutil', 'create', '-ov', '-volname', 'A01', '-fs', 'HFS+',
+            'hdiutil', 'create', '-ov', '-volname', 'Agent001', '-fs', 'HFS+',
             '-format', 'UDZO', '-srcfolder', str(staging), str(destination),
         ], check=True)
         subprocess.run(['hdiutil', 'verify', str(destination)], check=True)

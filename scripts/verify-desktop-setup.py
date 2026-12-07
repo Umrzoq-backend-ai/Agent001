@@ -14,7 +14,7 @@ def check(browser, platform):
     errors = []
     page.on('pageerror', lambda error: errors.append(str(error)))
     page.goto(URL)
-    page.get_by_text('A01 desktop ilovada ishlaydi').wait_for()
+    page.get_by_text('Agent001 desktop ilovada ishlaydi').wait_for()
     assert not page.locator('.loading-surface').is_visible()
 
     state = {'desktop_completed':False,'auth':{},'provider':'openai-codex','ai_model':'gpt-6.1-terra',
@@ -414,7 +414,7 @@ def check(browser, platform):
     page.goto(URL)
     page.locator('#first-setup').click()
     page.get_by_role('button',name='Davom etish').click()
-    page.get_by_role('button',name='A01’ni ochish').click()
+    page.get_by_role('button',name='Agent001’ni ochish').click()
     page.locator('#desktop-setup').wait_for(state='hidden')
     assert finished[-1] == {'start_bot': False, 'start_telegram': False}
     page.close()

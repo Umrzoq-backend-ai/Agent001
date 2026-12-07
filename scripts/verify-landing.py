@@ -36,13 +36,13 @@ def verify(browser, url, width, height, device):
     assert news.get_by_text('Yangilangan sozlamalar', exact=True).is_visible()
     assert news.get_by_text('Telegram orqali ish stoli', exact=True).is_visible()
     assert news.get_by_role('link').get_attribute('href').endswith('/releases/latest')
-    assert page.get_by_role('link', name='macOS Intel va Apple Silicon · DMG').get_attribute('href').endswith('A01-macOS.dmg')
+    assert page.get_by_role('link', name='macOS Intel va Apple Silicon · DMG').get_attribute('href').endswith('Agent001-macOS.dmg')
     first_download = page.locator('.hero .actions a').first
-    assert first_download.get_attribute('href').endswith('A01-Setup.exe')
+    assert first_download.get_attribute('href').endswith('Agent001-Setup.exe')
     assert first_download.locator('.windows-mark').is_visible()
     download_bounds = first_download.bounding_box()
     assert download_bounds['y'] + download_bounds['height'] <= height
-    assert page.get_by_role('link', name='macOS DMG', exact=True).get_attribute('href').endswith('A01-macOS.dmg')
+    assert page.get_by_role('link', name='macOS DMG', exact=True).get_attribute('href').endswith('Agent001-macOS.dmg')
 
     out = os.getenv('A01_SITE_SCREENSHOTS')
     if out:
@@ -71,7 +71,8 @@ def verify(browser, url, width, height, device):
     expect(world).to_have_js_property('open', False)
     page.get_by_text('Ma’lumotlarim qayerda saqlanadi?').click()
     assert page.get_by_text('Profil, sessiyalar va bilimlar kompyuteringizdagi', exact=False).is_visible()
-    assert page.get_by_role('link', name='Windows x64 · O‘rnatuvchi').get_attribute('href').endswith('A01-Setup.exe')
+    assert page.get_by_role('link', name='Windows x64 · O‘rnatuvchi').get_attribute('href').endswith('Agent001-Setup.exe')
+    assert page.get_by_role('link', name='Linux Desktop paket · ZIP').get_attribute('href').endswith('Agent001-Linux.zip')
     assert not errors, errors
     page.close()
 

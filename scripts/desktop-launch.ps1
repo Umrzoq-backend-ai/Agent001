@@ -4,10 +4,10 @@ $env:PYTHONIOENCODING = 'utf-8:backslashreplace'
 $env:PYTHONUNBUFFERED = '1'
 $project = Split-Path $PSScriptRoot -Parent
 Set-Location -LiteralPath $project
-$logFolder = Join-Path $env:LOCALAPPDATA 'Yordamchi-Desktop'
+$logFolder = Join-Path $env:LOCALAPPDATA 'Agent001-Desktop'
 New-Item -ItemType Directory -Path $logFolder -Force | Out-Null
 $logFile = Join-Path $logFolder 'setup.log'
-Set-Content -LiteralPath $logFile -Value 'Yordamchi desktop bootstrap' -Encoding UTF8
+Set-Content -LiteralPath $logFile -Value 'Agent001 desktop bootstrap' -Encoding UTF8
 $webviewId = 'Microsoft\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}'
 $webviewPaths = @("HKCU:\Software\$webviewId", "HKLM:\Software\$webviewId", "HKLM:\Software\WOW6432Node\$webviewId")
 $webviewReady = $webviewPaths | ForEach-Object {
@@ -36,7 +36,7 @@ if (-not (Get-Command uv -ErrorAction SilentlyContinue)) {
         & $installer
     } finally { Remove-Item -LiteralPath $installer -ErrorAction SilentlyContinue }
 }
-$env:UV_PROJECT_ENVIRONMENT = Join-Path $env:LOCALAPPDATA 'Yordamchi-Desktop\runtime'
+$env:UV_PROJECT_ENVIRONMENT = Join-Path $env:LOCALAPPDATA 'Agent001-Desktop\runtime'
 $uvOptions = @{
     FilePath = (Get-Command uv -CommandType Application).Source
     ArgumentList = @('sync','--python','3.11','--frozen','--no-install-project','--no-dev','--extra','desktop','--extra','calls')

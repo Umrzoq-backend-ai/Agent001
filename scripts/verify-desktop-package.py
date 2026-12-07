@@ -175,20 +175,32 @@ if __name__ == 'package_probe':
 def main():
     with tempfile.TemporaryDirectory(prefix='yordamchi-package-', ignore_cleanup_errors=True) as tmp:
         root = Path(tmp)
+        if '--linux' in sys.argv:
+            with zipfile.ZipFile(ROOT / 'dist/Agent001-Linux.zip') as archive:
+                names = set(archive.namelist())
+                assert 'Agent001/Agent001.sh' in names
+                assert 'Agent001/scripts/desktop-launch-linux.sh' in names
+                assert 'Agent001/uv.lock' in names and 'Agent001/pyproject.toml' in names
+                archive.extractall(root)
+            project = root / 'Agent001'
+            subprocess.run(['/bin/bash', '-n', str(project / 'Agent001.sh')], check=True)
+            subprocess.run(['/bin/bash', '-n', str(project / 'scripts/desktop-launch-linux.sh')], check=True)
+            probe_linux(root, project)
+            return
         if '--installer' in sys.argv:
             import winreg
-            registry_path = r'Software\Microsoft\Windows\CurrentVersion\Uninstall\Yordamchi'
+            registry_path = r'Software\Microsoft\Windows\CurrentVersion\Uninstall\Agent001'
             try:
                 with winreg.OpenKey(winreg.HKEY_CURRENT_USER, registry_path):
-                    raise RuntimeError('Installer probe requires a user profile without an existing Yordamchi installation.')
+                    raise RuntimeError('Installer probe requires a user profile without an existing Agent001 installation.')
             except FileNotFoundError:
                 pass
-            install = root/'A01'
+            install = root/'Agent001'
             try:
-                subprocess.run(f'"{ROOT / "dist/A01-Setup.exe"}" /S /D={install}',check=True,timeout=60)
+                subprocess.run(f'"{ROOT / "dist/Agent001-Setup.exe"}" /S /D={install}',check=True,timeout=60)
                 with winreg.OpenKey(winreg.HKEY_CURRENT_USER, registry_path) as key:
                     assert str(install) in winreg.QueryValueEx(key, 'UninstallString')[0]
-                probe(root, install, install/'A01.exe')
+                probe(root, install, install/'Agent001.exe')
             finally:
                 uninstaller = install/'Uninstall.exe'
                 if uninstaller.exists():
@@ -197,19 +209,19 @@ def main():
         if sys.platform == 'darwin':
             if '--dmg' in sys.argv:
                 with tempfile.TemporaryDirectory(prefix='a01-mount-') as mount:
-                    subprocess.run(['hdiutil','attach',str(ROOT/'dist/A01-macOS.dmg'),'-nobrowse','-readonly',
+                    subprocess.run(['hdiutil','attach',str(ROOT/'dist/Agent001-macOS.dmg'),'-nobrowse','-readonly',
                                     '-mountpoint',mount], check=True)
                     try:
                         assert os.readlink(Path(mount)/'Applications') == '/Applications'
-                        subprocess.run(['ditto',str(Path(mount)/'A01.app'),str(root/'A01.app')],check=True)
+                        subprocess.run(['ditto',str(Path(mount)/'Agent001.app'),str(root/'Agent001.app')],check=True)
                     finally:
                         subprocess.run(['hdiutil','detach',mount],check=True)
             else:
-                subprocess.run(['ditto','-x','-k',str(ROOT/'dist/A01-macOS.zip'),str(root)],check=True)
-            contents = root/'A01.app/Contents'
+                subprocess.run(['ditto','-x','-k',str(ROOT/'dist/Agent001-macOS.zip'),str(root)],check=True)
+            contents = root/'Agent001.app/Contents'
             subprocess.run(['plutil','-lint',str(contents/'Info.plist')],check=True)
             plist = plistlib.loads((contents/'Info.plist').read_bytes())
-            assert plist['CFBundleDisplayName'] == 'A01'
+            assert plist['CFBundleDisplayName'] == 'Agent001'
             resources = contents/'Resources'
             assert (resources/plist['CFBundleIconFile']).read_bytes() == (
                 ROOT/'src/personal_agent/desktop/app.icns').read_bytes()
@@ -217,9 +229,29 @@ def main():
             subprocess.run(['/bin/bash','-n',str(launcher)],check=True)
             probe_macos(root, resources/'a01')
         else:
-            with zipfile.ZipFile(ROOT/'dist/A01-Windows.zip') as archive:
+            with zipfile.ZipFile(ROOT/'dist/Agent001-Windows.zip') as archive:
                 archive.extractall(root)
-            probe(root, root/'A01', root/'A01/A01.exe')
+            probe(root, root/'Agent001', root/'Agent001/Agent001.exe')
+
+
+def probe_linux(root, project):
+    runtime = root / 'package-runtime'
+    env = dict(os.environ, HPA_HOME=str(root / 'instance'), HERMES_HOME=str(root / 'hermes'),
+               UV_PROJECT_ENVIRONMENT=str(runtime), PYTHONPATH=str(project / 'src'))
+    subprocess.run(['uv', 'sync', '--python', '3.11', '--frozen', '--no-install-project', '--no-dev', '--extra', 'desktop', '--extra', 'calls'],
+                   cwd=project, env=env, check=True, timeout=600)
+    smoke = """
+import webview, ntgcalls
+from docx import Document
+from pptx import Presentation
+from personal_agent.desktop_rpc import dispatch
+from personal_agent.desktop_controls import display_size
+
+assert dispatch('snapshot')['memory']['sources'] == 0
+assert callable(display_size)
+"""
+    subprocess.run([str(runtime / 'bin/python'), '-c', smoke], cwd=project, env=env, check=True, timeout=120)
+    print('Linux package verified: ZIP archive, launcher scripts, and packaged runtime')
 
 
 def probe_macos(root, project):
@@ -271,8 +303,8 @@ def probe(root, project, launcher):
                UV_CACHE_DIR=subprocess.check_output(['uv','cache','dir'],text=True).strip())
     result_path = instance/'result.json'
     logs = (instance/'startup.log', instance/'hermes-install.log',
-            root/'home/Library/Application Support/Yordamchi Desktop/launch.log',
-            root/'local/Yordamchi-Desktop/setup.log')
+            root/'home/Library/Application Support/Agent001 Desktop/launch.log',
+            root/'local/Agent001-Desktop/setup.log')
     process = subprocess.Popen([str(launcher)],env=env)
     try:
         deadline = time.monotonic() + 1560

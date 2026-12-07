@@ -37,7 +37,7 @@ async def verify(engine, name, viewport):
         await page.locator('#install-guide').wait_for()
         await page.goto(origin + '/pair#' + ticket)
         await page.get_by_text('Kompyuterga ulandi').wait_for()
-        assert await page.get_by_label('Suhbat muhiti').locator('option:checked').text_content() == 'A01'
+        assert await page.get_by_label('Suhbat muhiti').locator('option:checked').text_content() == 'Agent001'
         assert page.url == origin + '/pair'
         assert (await context.request.post(origin + '/phone/link', data={'ticket': ticket})).status == 401
         await page.get_by_label('Xabaringiz').fill('Bugungi rejani tuzish uchun nimadan boshlayman?')
@@ -59,7 +59,7 @@ async def verify(engine, name, viewport):
             await page.screenshot(path=Path(out), full_page=True)
         await context.set_offline(True)
         await page.reload()
-        await page.get_by_role('heading', name='A01').wait_for()
+        await page.get_by_role('heading', name='Agent001').wait_for()
         await page.get_by_text('Kompyuterga ulanib bo‘lmadi', exact=False).wait_for()
         print(name + ': pairing, install UI, layout, reply, offline shell and private cache boundary OK')
     finally:

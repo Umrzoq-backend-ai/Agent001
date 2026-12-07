@@ -24,8 +24,8 @@ def build(root=None):
         relative = path.relative_to(root)
         if relative.as_posix() in root_files or relative.parts[0] in roots:
             files.append(path)
-    archive = output / 'A01-source.zip'
-    prefix = f'A01-{version}'
+    archive = output / 'Agent001-source.zip'
+    prefix = f'Agent001-{version}'
     with zipfile.ZipFile(archive,'w',zipfile.ZIP_DEFLATED) as package:
         for file in sorted(files):package.write(file,prefix+'/'+file.relative_to(root).as_posix())
     digest=hashlib.sha256(archive.read_bytes()).hexdigest()

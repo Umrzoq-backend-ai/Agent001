@@ -1,9 +1,9 @@
-name: Build DMG for an existing A01 release
+name: Build DMG for an existing Agent001 release
 on:
   workflow_dispatch:
     inputs:
       tag:
-        description: Release tag containing A01-macOS.zip and SHA256SUMS.txt
+        description: Release tag containing Agent001-macOS.zip and SHA256SUMS.txt
         required: true
         type: string
 permissions:
@@ -19,20 +19,20 @@ jobs:
           RELEASE_TAG: ${{ inputs.tag }}
         run: |
           mkdir packaged
-          gh release download "$RELEASE_TAG" -p A01-macOS.zip -p SHA256SUMS.txt --dir packaged
+          gh release download "$RELEASE_TAG" -p Agent001-macOS.zip -p SHA256SUMS.txt --dir packaged
           cd packaged
-          grep '  A01-macOS.zip$' SHA256SUMS.txt | shasum -a 256 -c -
-      - run: python3 scripts/build_dmg.py packaged/A01-macOS.zip packaged/A01-macOS.dmg
+          grep '  Agent001-macOS.zip$' SHA256SUMS.txt | shasum -a 256 -c -
+      - run: python3 scripts/build_dmg.py packaged/Agent001-macOS.zip packaged/Agent001-macOS.dmg
       - name: Inspect the mounted installer
         run: |
           mount_dir="$(mktemp -d)"
-          hdiutil attach packaged/A01-macOS.dmg -nobrowse -readonly -mountpoint "$mount_dir"
+          hdiutil attach packaged/Agent001-macOS.dmg -nobrowse -readonly -mountpoint "$mount_dir"
           trap 'hdiutil detach "$mount_dir"; rmdir "$mount_dir"' EXIT
-          test -x "$mount_dir/A01.app/Contents/MacOS/A01"
+          test -x "$mount_dir/Agent001.app/Contents/MacOS/Agent001"
           test "$(readlink "$mount_dir/Applications")" = /Applications
-          plutil -lint "$mount_dir/A01.app/Contents/Info.plist"
+          plutil -lint "$mount_dir/Agent001.app/Contents/Info.plist"
       - uses: actions/upload-artifact@v4
         with:
           name: a01-macos-dmg
-          path: packaged/A01-macOS.dmg
+          path: packaged/Agent001-macOS.dmg
           if-no-files-found: error

@@ -20,7 +20,7 @@ def attach_window_identity(window, icon):
     # pywebview has assigned the bundled icon to the native form at this point.
     form = window.native
     form.ShowInTaskbar = True
-    launcher = icon.parents[3] / 'A01.exe'
+    launcher = icon.parents[3] / 'Agent001.exe'
     update_shell(int(form.Handle.ToInt64()), launcher, icon)
 
 
@@ -56,7 +56,7 @@ def update_shell(hwnd, launcher: Path, icon: Path):
                                   ctypes.POINTER(PropVariant))(table[6])
     commit = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p)(table[7])
     try:
-        fields = {3:f'{icon},0', 4:'A01'}
+        fields = {3:f'{icon},0', 4:'Agent001'}
         if launcher.is_file():
             fields[2] = f'"{launcher}"'
         fields[5] = APP_ID  # Assign the ID after setting the relaunch properties.

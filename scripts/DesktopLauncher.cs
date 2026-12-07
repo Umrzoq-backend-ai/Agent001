@@ -18,7 +18,7 @@ class DesktopLauncher
         Application.EnableVisualStyles();
         using (var progress = new Form())
         {
-            progress.Text = "A01 ochilmoqda";
+            progress.Text = "Agent001 ochilmoqda";
             progress.Icon = System.Drawing.Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             progress.StartPosition = FormStartPosition.CenterScreen;
             progress.FormBorderStyle = FormBorderStyle.FixedDialog;
@@ -39,8 +39,8 @@ class DesktopLauncher
                 catch (Exception error)
                 {
                     exitCode = 1;
-                    MessageBox.Show(progress, "A01 ochilmadi. Internet va disk joyini tekshirib, ilovani qayta oching.\n\n" +
-                        error.Message, "A01", MessageBoxButtons.OK, MessageBoxIcon.Error);
+                    MessageBox.Show(progress, "Agent001 ochilmadi. Internet va disk joyini tekshirib, ilovani qayta oching.\n\n" +
+                        error.Message, "Agent001", MessageBoxButtons.OK, MessageBoxIcon.Error);
                 }
                 finally { progress.Close(); }
             };
@@ -60,7 +60,7 @@ class DesktopLauncher
             setup.WaitForExit();
             if (setup.ExitCode != 0)
                 throw new Exception("Texnik jurnal: " + Path.Combine(
-                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Yordamchi-Desktop", "setup.log"));
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "Agent001-Desktop", "setup.log"));
         }
     }
 }

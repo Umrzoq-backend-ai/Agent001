@@ -134,3 +134,31 @@ def test_activation_checkpoint_preserves_history_and_never_moves_backwards(tmp_p
     assert result['jobs'][0]['id'] == 'keep'
     with pytest.raises(ValueError):
         desktop_rpc.dispatch('prepare-activation', {'owner_seen_id':200,'owner_id':999,'agent_id':222})
+
+
+def test_build_desktop_creates_linux_and_macos_bundles_without_secrets(tmp_path, monkeypatch):
+    import importlib.util
+    import sys
+    import zipfile
+    from pathlib import Path
+
+    scripts_dir = Path(__file__).resolve().parents[1] / 'scripts'
+    monkeypatch.syspath_prepend(str(scripts_dir))
+    spec = importlib.util.spec_from_file_location('build_desktop', scripts_dir / 'build_desktop.py')
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+
+    monkeypatch.setattr(sys, 'platform', 'linux')
+    module.build(tmp_path)
+
+    linux_zip = tmp_path / 'Agent001-Linux.zip'
+    mac_zip = tmp_path / 'Agent001-macOS.zip'
+    assert linux_zip.is_file() and mac_zip.is_file()
+    with zipfile.ZipFile(linux_zip) as archive:
+        names = set(archive.namelist())
+        assert {'Agent001/Agent001.sh', 'Agent001/scripts/desktop-launch-linux.sh', 'Agent001/uv.lock', 'Agent001/pyproject.toml'} <= names
+        assert not any(name.endswith('.env') for name in names)
+        launcher_info = archive.getinfo('Agent001/Agent001.sh')
+        assert launcher_info.external_attr >> 16 == 0o100755
+    with zipfile.ZipFile(mac_zip) as archive:
+        assert 'Agent001.app/Contents/MacOS/Agent001' in set(archive.namelist())

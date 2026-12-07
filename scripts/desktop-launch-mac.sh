@@ -1,6 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-support="$HOME/Library/Application Support/Yordamchi Desktop"
+support="$HOME/Library/Application Support/Agent001 Desktop"
 mkdir -p "$support"
 exec >>"$support/launch.log" 2>&1
 progress_pid=
@@ -15,7 +15,7 @@ cleanup() {
 }
 show_error() {
   cleanup
-  /usr/bin/osascript -e 'display alert "A01 ochilmadi" message "Internet va disk joyini tekshirib, A01’ni qayta oching. Texnik jurnal: Library/Application Support/Yordamchi Desktop/launch.log" as critical'
+  /usr/bin/osascript -e 'display alert "Agent001 ochilmadi" message "Internet va disk joyini tekshirib, Agent001’ni qayta oching. Texnik jurnal: Library/Application Support/Agent001 Desktop/launch.log" as critical'
 }
 trap cleanup EXIT
 trap show_error ERR
@@ -25,7 +25,7 @@ export PYTHONUTF8=1 PYTHONUNBUFFERED=1
 export UV_PROJECT_ENVIRONMENT="$support/runtime"
 if [[ ! -x "$UV_PROJECT_ENVIRONMENT/bin/python" ]]; then
   /usr/bin/osascript - <<'APPLESCRIPT' &
-display dialog "Birinchi ochilishda kerakli qismlar yuklanadi. Internetga ulangan holda kuting." with title "A01 ochilmoqda" buttons {"Yopish"} giving up after 600
+display dialog "Birinchi ochilishda kerakli qismlar yuklanadi. Internetga ulangan holda kuting." with title "Agent001 ochilmoqda" buttons {"Yopish"} giving up after 600
 APPLESCRIPT
   progress_pid=$!
 fi
