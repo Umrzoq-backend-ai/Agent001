@@ -89,7 +89,8 @@ def instance_environment(home=APP_HOME):
 
 
 def hermes_environment():
-    env = dict(os.environ, HERMES_HOME=str(HERMES_HOME), PYTHONUTF8='1', PYTHONIOENCODING='utf-8')
+    env = dict(os.environ, HERMES_HOME=str(HERMES_HOME), PYTHONUTF8='1', PYTHONIOENCODING='utf-8',
+               HERMES_DISABLE_LAZY_INSTALLS='1')
     for name in ('PYTHONHOME', 'PYTHONPATH', 'UV_PROJECT_ENVIRONMENT', 'VIRTUAL_ENV'):
         env.pop(name, None)
     return env

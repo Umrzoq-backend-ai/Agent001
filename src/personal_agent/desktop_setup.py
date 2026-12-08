@@ -311,6 +311,8 @@ class DesktopSetup:
     async def _prepare_hermes(self):
         from .setup_wizard import stop_process
 
+        probe_env = dict(bootstrap_environment(), HERMES_DISABLE_LAZY_INSTALLS='1')
+
         async def probe(*, budget, per_candidate):
             candidates = list(hermes_candidates())
             if not os.environ.get('HERMES_BIN'):
@@ -325,25 +327,31 @@ class DesktopSetup:
                 if remaining <= 0:
                     break
                 self.install_progress = dict(self.install_progress, check=index, checks=len(candidates))
+                chunks = []
                 try:
                     # Help exits before Hermes repairs an interrupted install or loads the profile.
                     process = await asyncio.create_subprocess_exec(str(candidate), 'config', 'set', 'auth.adopt_external_logins', 'false',
-                        env=env, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
+                        env=probe_env, stdin=asyncio.subprocess.DEVNULL, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.STDOUT,
                         creationflags=flags)
+                    async def _drain():
+                        while chunk := await process.stdout.read(4096):
+                            chunks.append(chunk)
+                        return await process.wait()
                     try:
-                        out, _ = await asyncio.wait_for(process.communicate(), min(remaining, per_candidate))
+                        await asyncio.wait_for(_drain(), min(remaining, per_candidate))
                         if process.returncode == 0:
                             return candidate
-                        snippet = out.decode('utf-8', errors='replace')[-600:]
+                        snippet = b''.join(chunks).decode('utf-8', errors='replace')[-600:]
                         with contextlib.suppress(OSError):
                             with INSTALL_LOG.open('ab') as log:
                                 log.write(f'\n[probe] candidate={candidate} rc={process.returncode}\n{snippet}\n'.encode('utf-8', errors='replace'))
                     finally:
                         await stop_process(process)
                 except (OSError, TimeoutError) as exc:
+                    snippet = b''.join(chunks).decode('utf-8', errors='replace')[-600:]
                     with contextlib.suppress(OSError):
                         with INSTALL_LOG.open('ab') as log:
-                            log.write(f'\n[probe] candidate={candidate} error={type(exc).__name__}\n'.encode('utf-8', errors='replace'))
+                            log.write(f'\n[probe] candidate={candidate} error={type(exc).__name__}\n{snippet}\n'.encode('utf-8', errors='replace'))
                     continue
             return None
 
