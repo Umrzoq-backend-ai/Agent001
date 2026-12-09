@@ -303,7 +303,8 @@ async def test_prepare_hermes_runs_ensure_hermes_on_linux(monkeypatch, tmp_path)
     desktop.hermes_ready = False
 
     await desktop._prepare_hermes()
+    from pathlib import Path
     assert launched[0][0] == '/bin/bash'
-    assert launched[0][1].endswith('scripts/ensure-hermes.sh')
-    assert launched[1][0].endswith('/bin/hermes')
+    assert Path(launched[0][1]).parts[-2:] == ('scripts', 'ensure-hermes.sh')
+    assert Path(launched[1][0]).name == 'hermes'
     assert launched[1][1:] == ('config', 'set', 'auth.adopt_external_logins', 'false')
