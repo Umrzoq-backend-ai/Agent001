@@ -10,12 +10,12 @@ setup_file="$staging/install.sh"
 mark() { printf 'A01_SETUP %s %s\n' "$1" "$2"; }
 download() {
   local url="$1" target="$2" size last=0 downloader
-  curl -fLsS --connect-timeout 15 --speed-limit 1024 --speed-time 45 \
-    --max-time 660 --retry 2 --retry-max-time 670 "$url" -o "$target" &
+  curl -fLsS --connect-timeout 30 --speed-limit 1024 --speed-time 45 \
+    --max-time 660 --retry 3 --retry-max-time 670 "$url" -o "$target" &
   downloader=$!
   while kill -0 "$downloader" 2>/dev/null; do
     if [[ -f "$target" ]]; then
-      size="$(stat -f '%z' "$target" 2>/dev/null || printf '0')"
+      size="$(stat -c '%s' "$target" 2>/dev/null || stat -f '%z' "$target" 2>/dev/null || printf '0')"
       if [[ "$size" -ne "$last" ]]; then
         printf 'A01_TRANSFER %s\n' "$size"
         last="$size"
@@ -27,15 +27,21 @@ download() {
 }
 
 mark start installer
-download "https://raw.githubusercontent.com/NousResearch/hermes-agent/$ref/scripts/install.sh" "$setup_file"
-printf '%s  %s\n' "$installer_hash" "$setup_file" | /usr/bin/shasum -a 256 -c -
+download "https://raw.githubusercontent.com/NousResearch/hermes-agent/$ref/scripts/install.sh" "$setup_file" \
+  || download "https://cdn.jsdelivr.net/gh/NousResearch/hermes-agent@$ref/scripts/install.sh" "$setup_file"
+if command -v sha256sum >/dev/null 2>&1; then
+  printf '%s  %s\n' "$installer_hash" "$setup_file" | sha256sum -c -
+else
+  printf '%s  %s\n' "$installer_hash" "$setup_file" | /usr/bin/shasum -a 256 -c -
+fi
 mark done installer
 
 mark start prerequisites
-# The A01 launcher has already prepared uv. A pinned archive works on Macs
-# where running the system Git would open a Command Line Tools prompt.
+# The A01 launcher has already prepared uv. A pinned archive works on macOS/Linux
+# without requiring git or Xcode Command Line Tools.
 command -v uv >/dev/null
 command -v tar >/dev/null
+command -v curl >/dev/null
 mark done prerequisites
 
 mark start repository

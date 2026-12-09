@@ -247,3 +247,63 @@ async def test_gemini_test_ai_syncs_and_restores_hermes_env(monkeypatch, tmp_pat
 
     desktop._sync_hermes_provider_env('openai-codex', '')
     assert 'GEMINI_API_KEY' not in (hermes_dir / '.env').read_text(encoding='utf-8')
+
+
+@pytest.mark.asyncio
+async def test_prepare_hermes_runs_ensure_hermes_on_linux(monkeypatch, tmp_path):
+    hermes_dir = tmp_path / 'hermes-profile'
+    monkeypatch.setattr(setup, 'HERMES_HOME', hermes_dir)
+    monkeypatch.setattr(setup, 'INSTALL_LOG', tmp_path / 'hermes-install.log')
+    monkeypatch.setattr(setup, 'hermes_candidates', lambda: {})
+    monkeypatch.setattr(setup, 'save_config', lambda data: None)
+    monkeypatch.setattr(setup.sys, 'platform', 'linux')
+    monkeypatch.delenv('HERMES_BIN', raising=False)
+
+    launched = []
+
+    class FakeProc:
+        def __init__(self, args):
+            self.returncode = 0
+            self.args = args
+            self.stdout = self
+            self._lines = [b'A01_SETUP done complete\n']
+
+        async def readline(self):
+            return self._lines.pop(0) if self._lines else b''
+
+        async def wait(self):
+            return 0
+
+    async def fake_exec(*args, **kwargs):
+        launched.append(args)
+        if args[0] == '/bin/bash':
+            bin_dir = hermes_dir / 'bin'
+            bin_dir.mkdir(parents=True, exist_ok=True)
+            (bin_dir / 'hermes').write_text('#!/bin/sh\nexit 0\n', encoding='utf-8')
+            monkeypatch.setattr(setup, 'hermes_candidates', lambda: {bin_dir / 'hermes': None})
+        return FakeProc(args)
+
+    async def fake_stop(proc):
+        return None
+
+    async def fake_wait_for(coro, timeout):
+        return await coro
+
+    # Fake stdout.read for the second probe after ensure-hermes.sh
+    FakeProc.read = lambda self, n: asyncio.sleep(0, result=b'')
+
+    monkeypatch.setattr(setup.asyncio, 'create_subprocess_exec', fake_exec)
+    monkeypatch.setattr(setup.asyncio, 'wait_for', fake_wait_for)
+    import personal_agent.setup_wizard as sw
+    monkeypatch.setattr(sw, 'stop_process', fake_stop)
+
+    desktop = object.__new__(setup.DesktopSetup)
+    desktop.install_stages_done = set()
+    desktop.install_progress = {}
+    desktop.hermes_ready = False
+
+    await desktop._prepare_hermes()
+    assert launched[0][0] == '/bin/bash'
+    assert launched[0][1].endswith('scripts/ensure-hermes.sh')
+    assert launched[1][0].endswith('/bin/hermes')
+    assert launched[1][1:] == ('config', 'set', 'auth.adopt_external_logins', 'false')

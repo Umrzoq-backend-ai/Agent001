@@ -3,6 +3,7 @@ import json
 import os
 import platform
 import plistlib
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -236,7 +237,19 @@ def main():
 
 def probe_linux(root, project):
     runtime = root / 'package-runtime'
+    home = root / 'home'
+    home.mkdir(exist_ok=True)
+    tools = root / 'tools'
+    tools.mkdir(exist_ok=True)
+    uv_bin = shutil.which('uv')
+    assert uv_bin, 'uv is required for Linux package verification'
+    (tools / 'uv').symlink_to(uv_bin)
+    uv_cache = subprocess.check_output(['uv', 'cache', 'dir'], text=True).strip()
+    uv_python_dir = subprocess.check_output(['uv', 'python', 'dir'], text=True).strip()
     env = dict(os.environ, HPA_HOME=str(root / 'instance'), HERMES_HOME=str(root / 'hermes'),
+               HERMES_BIN='', HOME=str(home),
+               UV_CACHE_DIR=uv_cache, UV_PYTHON_INSTALL_DIR=uv_python_dir,
+               PATH=f"{tools}:/usr/local/bin:/usr/bin:/bin",
                UV_PROJECT_ENVIRONMENT=str(runtime), PYTHONPATH=str(project / 'src'))
     subprocess.run(['uv', 'sync', '--python', '3.11', '--frozen', '--no-install-project', '--no-dev', '--extra', 'desktop', '--extra', 'calls'],
                    cwd=project, env=env, check=True, timeout=600)
@@ -246,12 +259,24 @@ from docx import Document
 from pptx import Presentation
 from personal_agent.desktop_rpc import dispatch
 from personal_agent.desktop_controls import display_size
+from personal_agent.desktop_setup import DesktopSetup
 
 assert dispatch('snapshot')['memory']['sources'] == 0
 assert callable(display_size)
+setup = DesktopSetup(lambda: None)
+try:
+    assert setup.invoke('ai-install', {})['hermes_ready']
+finally:
+    setup.close()
 """
-    subprocess.run([str(runtime / 'bin/python'), '-c', smoke], cwd=project, env=env, check=True, timeout=120)
-    print('Linux package verified: ZIP archive, launcher scripts, and packaged runtime')
+    try:
+        subprocess.run([str(runtime / 'bin/python'), '-c', smoke], cwd=project, env=env, check=True, timeout=1520)
+    except subprocess.CalledProcessError:
+        log = root / 'instance/hermes-install.log'
+        if log.exists():
+            print(log.read_text(encoding='utf-8', errors='replace')[-4000:], file=sys.stderr)
+        raise
+    print('Linux package verified: ZIP archive, launcher scripts, Hermes setup, and packaged runtime')
 
 
 def probe_macos(root, project):

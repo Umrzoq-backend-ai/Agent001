@@ -22,12 +22,12 @@
 
 | Qurilma | Qayerdan boshlash kerak |
 | --- | --- |
-| **Windows 10/11 x64** | [A01-Setup.exe](https://github.com/Umrzoq-backend-ai/Agent001/releases/latest/download/A01-Setup.exe) faylini ishga tushiring. Keyin **Start → A01**. [Portativ ZIP](https://github.com/Umrzoq-backend-ai/Agent001/releases/latest/download/A01-Windows.zip) ham mavjud. |
-| **macOS** | [A01-macOS.dmg](https://github.com/Umrzoq-backend-ai/Agent001/releases/latest/download/A01-macOS.dmg) faylini oching va **A01.app**’ni **Applications** belgisi ustiga sudrang. Telegram qo‘ng‘iroqlari uchun macOS 14+ va Apple Silicon kerak. |
-| **Linux x86‑64** | [A01-source.zip](https://github.com/Umrzoq-backend-ai/Agent001/releases/latest/download/A01-source.zip) faylini oching. Ajratilgan papkada terminal ochib, `bash scripts/install.sh` ni ishga tushiring. A01 brauzerda ochiladi. |
-| **Android va iPhone** | Kompyuterdagi A01’ni o‘rnating va [telefonni QR bilan ulang](#telefonni-ulash). |
+| **Windows 10/11 x64** | [Agent001-Setup.exe](https://github.com/Umrzoq-backend-ai/Agent001/releases/latest/download/Agent001-Setup.exe) faylini ishga tushiring. Keyin **Start → Agent001**. [Portativ ZIP](https://github.com/Umrzoq-backend-ai/Agent001/releases/latest/download/Agent001-Windows.zip) ham mavjud. |
+| **macOS** | [Agent001-macOS.dmg](https://github.com/Umrzoq-backend-ai/Agent001/releases/latest/download/Agent001-macOS.dmg) faylini oching va **Agent001.app**’ni **Applications** belgisi ustiga sudrang. Telegram qo‘ng‘iroqlari uchun macOS 14+ va Apple Silicon kerak. |
+| **Linux x86‑64** | [Agent001-Linux.zip](https://github.com/Umrzoq-backend-ai/Agent001/releases/latest/download/Agent001-Linux.zip) faylini oching va `./Agent001.sh` ni ishga tushiring (`chmod +x Agent001.sh scripts/desktop-launch-linux.sh`). Yoki [Agent001-source.zip](https://github.com/Umrzoq-backend-ai/Agent001/releases/latest/download/Agent001-source.zip) orqali `bash scripts/install.sh` bilan brauzer rejimida oching. |
+| **Android va iPhone** | Kompyuterdagi Agent001’ni o‘rnating va [telefonni QR bilan ulang](#telefonni-ulash). |
 
-Birinchi ishga tushirishda internet kerak. O‘rnatuvchi Python va loyiha kutubxonalarini tayyorlaydi. Dastlab **Hisoblarni ulash** bo‘limida AI hisobingizni tanlang va sinov javobini oling. Telegram va jonli ovozni kerak bo‘lganda ulang. Mahalliy bilimlar va ayrim panel funksiyalari hisob ulanmasdan ham ochiladi.
+Birinchi ishga tushirishda internet kerak. O‘rnatuvchi Python, loyiha kutubxonalari va Hermes yadrosini Windows, macOS hamda Linux’da avtomatik tayyorlaydi. Dastlab **Hisoblarni ulash** bo‘limida AI hisobingizni tanlang va sinov javobini oling. Telegram va jonli ovozni kerak bo‘lganda ulang. Mahalliy bilimlar va ayrim panel funksiyalari hisob ulanmasdan ham ochiladi.
 
 Reliz sahifasida fayllarni tekshirish uchun **SHA256SUMS.txt** bor. Windows va macOS paketlari kod imzosisiz tarqatiladi. Brauzer varianti, platforma talablari va yangilash bo‘yicha [o‘rnatish qo‘llanmasi](docs/install.md) bor.
 

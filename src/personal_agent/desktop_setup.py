@@ -367,7 +367,7 @@ class DesktopSetup:
         root = Path(__file__).resolve().parents[2]
         if sys.platform == 'win32':
             args = ['powershell.exe','-NoProfile','-ExecutionPolicy','Bypass','-File',str(root/'scripts/ensure-hermes.ps1')]
-        elif sys.platform == 'darwin':
+        elif sys.platform == 'darwin' or sys.platform.startswith('linux'):
             args = ['/bin/bash', str(root/'scripts/ensure-hermes.sh')]
         else:
             raise ValueError('Hermes CLI’ni ushbu operatsion tizimga o‘rnating.')
